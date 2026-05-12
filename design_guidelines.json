@@ -1,0 +1,117 @@
+{
+  "theme": "dark",
+  "archetype": "2 - The Performance Pro",
+  "typography": {
+    "headings": {
+      "fontFamily": "Oswald, ui-sans-serif, system-ui, sans-serif",
+      "weights": ["600", "700"],
+      "usage": "H1, H2, large metrics, levels, XP counters"
+    },
+    "body": {
+      "fontFamily": "Inter, ui-sans-serif, system-ui, sans-serif",
+      "weights": ["400", "500", "600"],
+      "usage": "Body text, labels, secondary information"
+    },
+    "google_fonts_url": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Oswald:wght@600;700&display=swap"
+  },
+  "colors": {
+    "background": {
+      "base": "#0A0A0A",
+      "surface": "#141414",
+      "surface_elevated": "#1A1A1A"
+    },
+    "brand": {
+      "primary": "#007AFF",
+      "primary_hover": "#3395FF",
+      "accent": "#FF3B30",
+      "success": "#34C759",
+      "warning": "#FFD60A"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#A1A1AA",
+      "disabled": "#52525B"
+    },
+    "border": {
+      "default": "rgba(255,255,255,0.1)",
+      "active": "rgba(0,122,255,0.5)"
+    }
+  },
+  "spacing_and_layout": {
+    "container": "max-w-md mx-auto min-h-screen bg-[#0A0A0A] overflow-x-hidden pb-24 relative shadow-2xl",
+    "padding": "p-4 sm:p-6",
+    "gap": "gap-4 sm:gap-6",
+    "border_radius": {
+      "sm": "rounded-md",
+      "md": "rounded-xl",
+      "lg": "rounded-2xl",
+      "full": "rounded-full"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#007AFF] text-white rounded-xl py-3 px-6 font-[Oswald] text-lg uppercase tracking-wide hover:bg-[#3395FF] transition-colors focus:ring-2 focus:ring-[#007AFF] focus:ring-offset-2 focus:ring-offset-[#0A0A0A]",
+      "secondary": "bg-[#141414] border border-white/10 text-white rounded-xl py-3 px-6 font-[Inter] font-medium hover:bg-[#1A1A1A] transition-colors"
+    },
+    "cards": {
+      "default": "bg-[#141414] rounded-2xl border border-white/5 p-4 md:p-5 shadow-sm",
+      "glass": "bg-black/60 backdrop-blur-xl border border-white/10 rounded-2xl p-4 md:p-5"
+    },
+    "progress_bars": {
+      "track": "bg-white/10 rounded-full h-3 overflow-hidden",
+      "fill": "bg-gradient-to-r from-[#007AFF] to-[#3395FF] h-full rounded-full transition-all duration-500",
+      "fill_accent": "bg-gradient-to-r from-[#FF3B30] to-[#FF6961] h-full rounded-full transition-all duration-500"
+    },
+    "bottom_nav": {
+      "container": "fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-black/80 backdrop-blur-xl border-t border-white/10 px-6 py-4 flex justify-between items-center z-50 rounded-t-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.5)]"
+    }
+  },
+  "motion_and_interactions": {
+    "hover": "transform hover:scale-[1.02] transition-transform duration-200",
+    "click": "active:scale-[0.98] transition-transform duration-100",
+    "pulse_glow": "animate-pulse drop-shadow-[0_0_10px_rgba(0,122,255,0.8)]"
+  },
+  "media": {
+    "image_urls": {
+      "hero_background": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/d1982e06-1d8a-4606-ac05-f22d94d3c2de/images/12fec03a922881f121c37c783e2e02570f62dd839d7da63ba72d47d6c912e19f.png",
+        "description": "Futuristic abstract dark background for app header or loading screens"
+      },
+      "badge_gold": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/d1982e06-1d8a-4606-ac05-f22d94d3c2de/images/403c329d2766f838d9fa4b277621db2bb96003ff6018ed10d9f2cebf42a243a5.png",
+        "description": "Gold achievement badge for level ups"
+      },
+      "badge_flame": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/d1982e06-1d8a-4606-ac05-f22d94d3c2de/images/479718fb23506934a6cf0cc3073a63230bed532bf90eba437203b92645002620.png",
+        "description": "Flame achievement badge for streaks"
+      },
+      "workout_male": {
+        "url": "https://images.unsplash.com/photo-1549505415-e16dbd446231?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NjV8MHwxfHNlYXJjaHwxfHxtYWxlJTIwYXRobGV0ZSUyMGRhcmt8ZW58MHx8fHwxNzc4NjEwMjc0fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Male athlete workout thumbnail"
+      },
+      "workout_female": {
+        "url": "https://images.unsplash.com/photo-1595078475328-1ab05d0a6a0e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MjJ8MHwxfHNlYXJjaHwxfHxmaXRuZXNzJTIwd29ya291dHxlbnwwfHx8fDE3Nzg2MTAyNzR8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Female athlete workout thumbnail"
+      },
+      "workout_general": {
+        "url": "https://images.unsplash.com/photo-1518310383802-640c2de311b2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MjJ8MHwxfHNlYXJjaHwyfHxmaXRuZXNzJTIwd29ya291dHxlbnwwfHx8fDE3Nzg2MTAyNzR8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Group of women exercising thumbnail"
+      }
+    }
+  },
+  "accessibility": {
+    "contrast": "Ensure minimum 4.5:1 ratio for normal text on dark backgrounds. Use APCA preferred.",
+    "rtl": "Use Tailwind's rtl/ltr directional classes (e.g., rtl:space-x-reverse, ltr:ml-4 rtl:mr-4) for full Arabic support.",
+    "testing": "All interactive elements (buttons, form inputs, nav items) and key info metrics MUST include unique `data-testid` attribute (e.g. `data-testid='home-tab-btn'`)."
+  },
+  "instructions_to_main_agent": [
+    "Apply 'Performance Pro' archetype (Archetype 2). Use deep obsidian background (#0A0A0A) with electric volt blue (#007AFF) and blaze red (#FF3B30) accents.",
+    "Implement as a Mobile Web App: Use `max-w-md mx-auto` for the root container so it looks like a phone screen on desktop, with a fixed bottom navigation bar.",
+    "Gamification is critical: Display XP bars, daily step circles, streaks, and use the provided badge media URLs to render achievements.",
+    "Ensure RTL language support: Arabic should properly mirror layouts using flex-row-reverse or Tailwind RTL utilities.",
+    "Component styling: Ditch soft shadows. Use 'Tactical Minimalism' - sharp 1px borders (border-white/10), deep solid surfaces, high contrast glowing progress bars.",
+    "Typography: Import Oswald for heavy, uppercase numeric displays and primary headers. Inter for readable body text.",
+    "Do NOT use pure transparent backgrounds for any card or header. Use glassmorphism (bg-black/60 with backdrop-blur-xl) or solid dark panels (bg-[#141414]).",
+    "Add test identifiers: Include a `data-testid` attribute on EVERY actionable UI element and data metric component."
+  ]
+}
