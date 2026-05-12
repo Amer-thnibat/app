@@ -5,6 +5,8 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
+import base64
+import asyncio
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional
@@ -12,6 +14,7 @@ import uuid
 from datetime import datetime, timezone, timedelta, date
 import bcrypt
 import jwt
+from emergentintegrations.llm.openai.image_generation import OpenAIImageGeneration
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -23,8 +26,9 @@ db = client[os.environ['DB_NAME']]
 JWT_SECRET = os.environ.get('JWT_SECRET', 'fitness-app-secret-change-prod-2026')
 JWT_ALGO = 'HS256'
 JWT_EXP_DAYS = 30
+EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
-app = FastAPI(title="FitQuest API")
+app = FastAPI(title="Strivon API")
 api_router = APIRouter(prefix="/api")
 security = HTTPBearer(auto_error=False)
 
@@ -417,9 +421,103 @@ async def seed():
 async def list_exercises():
     return [{"id": k, **v} for k, v in EXERCISES_LIBRARY.items()]
 
+
+# ===== AI IMAGE GENERATION (Gemini Imagen) =====
+@api_router.post("/exercises/{exercise_id}/image")
+async def get_exercise_image(exercise_id: str, user=Depends(current_user)):
+    """Get or generate AI image for an exercise. Cached in DB."""
+    if exercise_id not in EXERCISES_LIBRARY:
+        raise HTTPException(404, "Exercise not found")
+    # Check cache
+    cached = await db.exercise_images.find_one({"exercise_id": exercise_id}, {"_id": 0})
+    if cached:
+        return {"image_base64": cached["image_base64"], "cached": True}
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(503, "AI image generation not configured")
+    ex = EXERCISES_LIBRARY[exercise_id]
+    prompt = (f"A clean fitness illustration of a person performing {ex['name_en']} exercise, "
+              f"dynamic athletic pose, modern minimalist style, dark background, "
+              f"electric blue accent lighting, professional sportswear, vector art aesthetic. "
+              f"No text, no logos.")
+    try:
+        gen = OpenAIImageGeneration(api_key=EMERGENT_LLM_KEY)
+        images = await gen.generate_images(prompt=prompt, model="gpt-image-1", number_of_images=1, quality="low")
+        if not images:
+            raise HTTPException(502, "Image generation returned no result")
+        b64 = base64.b64encode(images[0]).decode()
+        await db.exercise_images.insert_one({
+            "exercise_id": exercise_id,
+            "image_base64": b64,
+            "prompt": prompt,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        return {"image_base64": b64, "cached": False}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Image generation failed: %s", e)
+        raise HTTPException(502, f"Image generation failed: {str(e)[:120]}")
+
+
+# ===== MOTIVATIONAL QUOTES (for daily notifications) =====
+MOTIVATIONAL_QUOTES = [
+    {"en": "Every workout brings you closer to your goal.", "ar": "كل تمرين يقربك من هدفك."},
+    {"en": "Discipline beats motivation. Show up today.", "ar": "الانضباط أقوى من الحماس. ابدأ اليوم."},
+    {"en": "Your only competition is who you were yesterday.", "ar": "منافسك الوحيد هو أنت بالأمس."},
+    {"en": "Strength grows in the moments you think you can't go on.", "ar": "القوة تنمو حين تظن أنك لن تستطيع."},
+    {"en": "A 1% better today compounds into greatness.", "ar": "تحسّن 1% يومياً يصنع العظمة."},
+    {"en": "Push yourself, no one else will do it for you.", "ar": "اضغط على نفسك، لن يفعل ذلك أحد غيرك."},
+    {"en": "Don't stop until you're proud.", "ar": "لا تتوقف حتى تفخر بنفسك."},
+    {"en": "Sweat is fat crying. Make it cry today.", "ar": "العرق هو دموع الدهون. اجعلها تبكي اليوم."},
+]
+
+@api_router.get("/motivation/daily")
+async def daily_motivation():
+    """Get today's motivational quote (deterministic by day)."""
+    import hashlib
+    day = today_str()
+    idx = int(hashlib.md5(day.encode()).hexdigest(), 16) % len(MOTIVATIONAL_QUOTES)
+    return {"date": day, **MOTIVATIONAL_QUOTES[idx]}
+
+
+# ===== SUBSCRIPTION / PREMIUM =====
+class SubscriptionUpdate(BaseModel):
+    plan: str  # 'free' | 'premium_monthly' | 'premium_yearly'
+
+PREMIUM_PLANS = {
+    "free": {"price_usd": 0, "workouts_per_day": 1, "ai_images": False, "advanced_unlocked": False},
+    "premium_monthly": {"price_usd": 4.99, "workouts_per_day": 999, "ai_images": True, "advanced_unlocked": True},
+    "premium_yearly": {"price_usd": 39.99, "workouts_per_day": 999, "ai_images": True, "advanced_unlocked": True},
+}
+
+@api_router.get("/subscription/plans")
+async def get_plans():
+    return [{"id": k, **v} for k, v in PREMIUM_PLANS.items()]
+
+@api_router.get("/subscription/me")
+async def my_subscription(user=Depends(current_user)):
+    plan = user.get("subscription_plan", "free")
+    expires = user.get("subscription_expires")
+    is_active = plan != "free" and (not expires or expires > datetime.now(timezone.utc).isoformat())
+    return {"plan": plan, "is_premium": is_active, "expires": expires, "features": PREMIUM_PLANS.get(plan, PREMIUM_PLANS["free"])}
+
+@api_router.post("/subscription/activate")
+async def activate_subscription(s: SubscriptionUpdate, user=Depends(current_user)):
+    """Activate a plan. NOTE: payment integration (Stripe) is mocked here — wire up Stripe Checkout before production."""
+    if s.plan not in PREMIUM_PLANS:
+        raise HTTPException(400, "Invalid plan")
+    days = 30 if s.plan == "premium_monthly" else (365 if s.plan == "premium_yearly" else 0)
+    expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
+    await db.users.update_one({"id": user["id"]}, {"$set": {
+        "subscription_plan": s.plan,
+        "subscription_expires": expires,
+    }})
+    return {"plan": s.plan, "expires": expires, "is_premium": s.plan != "free"}
+
+
 @api_router.get("/")
 async def root():
-    return {"app": "FitQuest", "status": "ok"}
+    return {"app": "Strivon", "status": "ok"}
 
 
 app.include_router(api_router)

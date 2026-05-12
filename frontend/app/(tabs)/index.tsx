@@ -1,27 +1,53 @@
 import { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Notifications from 'expo-notifications';
 import { api } from '../../src/api';
-import { t, isRTL } from '../../src/i18n';
+import { t, isRTL, getLang } from '../../src/i18n';
 import { COLORS, RADIUS, SPACING } from '../../src/theme';
+
+async function scheduleDailyNotification() {
+  if (Platform.OS === 'web') return;
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') {
+      const req = await Notifications.requestPermissionsAsync();
+      if (req.status !== 'granted') return;
+    }
+    // Avoid duplicate scheduling
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    if (scheduled.some(s => s.identifier === 'morning-motivation')) return;
+    await Notifications.scheduleNotificationAsync({
+      identifier: 'morning-motivation',
+      content: {
+        title: getLang() === 'ar' ? '🔥 يوم جديد، تحدٍّ جديد' : '🔥 New day, new challenge',
+        body: getLang() === 'ar' ? 'حان وقت التمرين! ابدأ يومك بقوة.' : "Time to move! Start your day strong.",
+        sound: true,
+      },
+      trigger: { hour: 8, minute: 0, repeats: true } as any,
+    });
+  } catch {}
+}
 
 export default function Home() {
   const router = useRouter();
   const [stats, setStats] = useState<any>(null);
   const [user, setUser] = useState<any>(null);
+  const [quote, setQuote] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = async () => {
     try {
-      const [s, u] = await Promise.all([api.todayStats(), api.me()]);
+      const [s, u, q] = await Promise.all([api.todayStats(), api.me(), api.motivation()]);
       setStats(s);
       setUser(u);
+      setQuote(q);
     } catch {}
   };
 
-  useFocusEffect(useCallback(() => { load(); }, []));
+  useFocusEffect(useCallback(() => { load(); scheduleDailyNotification(); }, []));
 
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
@@ -44,6 +70,14 @@ export default function Home() {
             <Text style={styles.streakText}>{user.streak || 0}</Text>
           </View>
         </View>
+
+        {/* Daily motivational quote */}
+        {quote && (
+          <View testID="motivation-card" style={styles.quoteCard}>
+            <Ionicons name="sparkles" size={16} color={COLORS.warning} />
+            <Text style={styles.quoteText}>{getLang() === 'ar' ? quote.ar : quote.en}</Text>
+          </View>
+        )}
 
         {/* Level card */}
         <View testID="level-card" style={styles.levelCard}>
@@ -115,6 +149,8 @@ const styles = StyleSheet.create({
   name: { color: COLORS.text, fontSize: 24, fontWeight: '700' },
   streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.surface, paddingHorizontal: 12, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border },
   streakText: { color: COLORS.text, fontWeight: '700' },
+  quoteCard: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,214,10,0.08)', padding: SPACING.md, borderRadius: RADIUS.md, borderWidth: 1, borderColor: 'rgba(255,214,10,0.25)' },
+  quoteText: { color: COLORS.text, fontSize: 13, flex: 1, fontStyle: 'italic' },
   levelCard: { backgroundColor: COLORS.surface, padding: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.borderActive },
   levelHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: SPACING.sm },
   levelTier: { color: COLORS.primary, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 2 },

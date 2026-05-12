@@ -7,7 +7,7 @@ type Lang = 'en' | 'ar';
 
 const dict: Record<Lang, Record<string, string>> = {
   en: {
-    app_name: 'FitQuest',
+    app_name: 'Strivon',
     welcome: 'Welcome',
     login: 'Login',
     register: 'Sign Up',
@@ -79,7 +79,7 @@ const dict: Record<Lang, Record<string, string>> = {
     of: 'of',
   },
   ar: {
-    app_name: 'فيت كويست',
+    app_name: 'سترايفون',
     welcome: 'مرحباً',
     login: 'تسجيل الدخول',
     register: 'إنشاء حساب',

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Animated } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Animated, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +15,7 @@ export default function WorkoutPlayer() {
   const [phase, setPhase] = useState<'idle' | 'exercise' | 'rest' | 'done'>('idle');
   const [seconds, setSeconds] = useState(0);
   const [startTime, setStartTime] = useState(0);
+  const [exImage, setExImage] = useState<string | null>(null);
   const pulse = useRef(new Animated.Value(1)).current;
   const lang = getLang();
 
@@ -22,6 +23,17 @@ export default function WorkoutPlayer() {
     if (!id) return;
     api.workout(id as string).then(setWorkout);
   }, [id]);
+
+  // Lazy fetch AI image for current exercise
+  useEffect(() => {
+    if (phase !== 'exercise' || !workout) return;
+    const exId = workout.exercises_detail[idx]?.id;
+    if (!exId) return;
+    setExImage(null);
+    api.exerciseImage(exId)
+      .then(r => setExImage(`data:image/png;base64,${r.image_base64}`))
+      .catch(() => setExImage(null));
+  }, [phase, idx, workout]);
 
   useEffect(() => {
     if (phase !== 'exercise' && phase !== 'rest') return;
@@ -106,7 +118,11 @@ export default function WorkoutPlayer() {
         <View style={styles.center}>
           <Text style={styles.phaseLabel}>{phase === 'rest' ? t('rest') : `${idx + 1} / ${workout.exercises_detail.length}`}</Text>
           <Animated.View style={[styles.exCircle, { transform: [{ scale: pulse }], borderColor: phase === 'rest' ? COLORS.warning : COLORS.primary }]}>
-            <Text style={styles.exEmoji}>{phase === 'rest' ? '😌' : ex.icon}</Text>
+            {phase === 'exercise' && exImage ? (
+              <Image source={{ uri: exImage }} style={styles.exImg} resizeMode="cover" />
+            ) : (
+              <Text style={styles.exEmoji}>{phase === 'rest' ? '😌' : ex.icon}</Text>
+            )}
           </Animated.View>
           <Text style={styles.exName}>{phase === 'rest' ? t('rest') : (lang === 'ar' ? ex.name_ar : ex.name_en)}</Text>
           {phase === 'exercise' && <Text style={styles.exInstr}>{lang === 'ar' ? ex.instructions_ar : ex.instructions_en}</Text>}
@@ -134,7 +150,8 @@ const styles = StyleSheet.create({
   startBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primary, paddingVertical: 14, paddingHorizontal: 32, borderRadius: RADIUS.full, marginTop: SPACING.lg },
   startText: { color: '#fff', fontWeight: '700', fontSize: 16, letterSpacing: 1, textTransform: 'uppercase' },
   phaseLabel: { color: COLORS.primary, fontSize: 14, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 2 },
-  exCircle: { width: 200, height: 200, borderRadius: 100, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 3 },
+  exCircle: { width: 200, height: 200, borderRadius: 100, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 3, overflow: 'hidden' },
+  exImg: { width: '100%', height: '100%' },
   exEmoji: { fontSize: 80 },
   exName: { color: COLORS.text, fontSize: 24, fontWeight: '700' },
   exInstr: { color: COLORS.textSecondary, textAlign: 'center', fontSize: 14, paddingHorizontal: SPACING.lg },

@@ -69,6 +69,11 @@ export default function Profile() {
         </View>
 
         <Text style={styles.section}>{t('settings')}</Text>
+        <TouchableOpacity testID="goto-subscription-btn" style={styles.row} onPress={() => router.push('/subscription')}>
+          <Ionicons name="diamond" size={20} color={COLORS.warning} />
+          <Text style={styles.rowText}>{lang === 'ar' ? 'الاشتراك' : 'Subscription'}</Text>
+          <Text style={styles.rowValue}>{lang === 'ar' ? 'استكشف' : 'Explore'}</Text>
+        </TouchableOpacity>
         <TouchableOpacity testID="lang-toggle-btn" style={styles.row} onPress={toggleLang}>
           <Ionicons name="language" size={20} color={COLORS.primary} />
           <Text style={styles.rowText}>{t('language')}</Text>

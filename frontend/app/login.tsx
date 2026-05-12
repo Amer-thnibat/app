@@ -38,7 +38,7 @@ export default function Login() {
             <View style={styles.logo} testID="app-logo">
               <Ionicons name="flash" size={48} color={COLORS.primary} />
             </View>
-            <Text style={styles.title}>FITQUEST</Text>
+            <Text style={styles.title}>STRIVON</Text>
             <Text style={styles.subtitle}>{t('welcome')}</Text>
           </View>
           <View style={styles.form}>
