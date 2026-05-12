@@ -337,11 +337,11 @@ async def check_achievements(uid: str):
     user = await db.users.find_one({"id": uid})
     if not user: return
     workouts = await db.workout_sessions.count_documents({"user_id": uid})
-    steps_docs = await db.steps.find({"user_id": uid}, {"_id": 0}).to_list(1000)
+    steps_docs = await db.steps.find({"user_id": uid}, {"_id": 0, "steps": 1}).to_list(500)
     best_day = max((s["steps"] for s in steps_docs), default=0)
     streak = user.get("streak", 0)
     lvl = level_from_xp(user.get("xp", 0))
-    earned = {a["achievement_id"] async for a in db.achievements_earned.find({"user_id": uid})}
+    earned = {a["achievement_id"] async for a in db.achievements_earned.find({"user_id": uid}, {"_id": 0, "achievement_id": 1})}
     for ach in ACHIEVEMENT_DEFS:
         if ach["id"] in earned: continue
         ok = False
@@ -363,7 +363,7 @@ async def check_achievements(uid: str):
 
 @api_router.get("/achievements")
 async def list_achievements(user=Depends(current_user)):
-    earned = {a["achievement_id"] async for a in db.achievements_earned.find({"user_id": user["id"]})}
+    earned = {a["achievement_id"] async for a in db.achievements_earned.find({"user_id": user["id"]}, {"_id": 0, "achievement_id": 1})}
     return [{**a, "earned": a["id"] in earned} for a in ACHIEVEMENT_DEFS]
 
 
@@ -714,7 +714,8 @@ async def nutrition_today(user=Depends(current_user)):
 async def nutrition_history(period: str = "weekly", user=Depends(current_user)):
     days = {"daily": 1, "weekly": 7, "monthly": 30}.get(period, 7)
     start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
-    logs = await db.nutrition_logs.find({"user_id": user["id"], "date": {"$gte": start}}, {"_id": 0}).to_list(2000)
+    logs = await db.nutrition_logs.find({"user_id": user["id"], "date": {"$gte": start}},
+        {"_id": 0, "date": 1, "calories": 1, "protein_g": 1, "carbs_g": 1, "fat_g": 1, "sugar_g": 1, "caffeine_mg": 1}).to_list(500)
     # Group by date
     by_date: dict = {}
     for l in logs:
