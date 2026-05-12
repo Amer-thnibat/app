@@ -48,6 +48,10 @@ export const api = {
   mySubscription: () => request('/subscription/me'),
   plans: () => request('/subscription/plans', {}, false),
   activatePlan: (plan: string) => request('/subscription/activate', { method: 'POST', body: JSON.stringify({ plan }) }),
+  logNutrition: (payload: any) => request('/nutrition/log', { method: 'POST', body: JSON.stringify(payload) }),
+  nutritionToday: () => request('/nutrition/today'),
+  nutritionHistory: (period: 'daily' | 'weekly' | 'monthly') => request(`/nutrition/history?period=${period}`),
+  deleteNutrition: (id: string) => request(`/nutrition/${id}`, { method: 'DELETE' }),
   completeWorkout: (workout_id: string, duration_seconds: number, calories: number) =>
     request('/workouts/complete', { method: 'POST', body: JSON.stringify({ workout_id, duration_seconds, calories }) }),
   dailyChallenges: () => request('/challenges/daily'),

@@ -15,6 +15,10 @@ from datetime import datetime, timezone, timedelta, date
 import bcrypt
 import jwt
 from emergentintegrations.llm.openai.image_generation import OpenAIImageGeneration
+from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+import httpx
+import json as json_lib
+import re
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -64,6 +68,14 @@ class WorkoutComplete(BaseModel):
 
 class ChallengeComplete(BaseModel):
     challenge_id: str
+
+class NutritionLogReq(BaseModel):
+    input_type: str  # 'text' | 'image' | 'barcode'
+    text: Optional[str] = None
+    image_base64: Optional[str] = None
+    barcode: Optional[str] = None
+    meal_type: Optional[str] = "snack"  # breakfast | lunch | dinner | snack
+    serving_size: Optional[str] = None  # e.g., "1 cup", "100g"
 
 
 # ===== HELPERS =====
@@ -513,6 +525,221 @@ async def activate_subscription(s: SubscriptionUpdate, user=Depends(current_user
         "subscription_expires": expires,
     }})
     return {"plan": s.plan, "expires": expires, "is_premium": s.plan != "free"}
+
+
+# ===== AI NUTRITION TRACKING =====
+NUTRITION_SYSTEM_PROMPT = """You are a precise nutrition analysis assistant. Analyze the food/drink described and return ONLY valid JSON with these exact keys:
+{
+  "food_name": "concise name in English",
+  "food_name_ar": "اسم مختصر بالعربية",
+  "category": "meal|drink|snack|fruit|fast_food|dessert",
+  "estimated_serving": "e.g., 1 cup (240ml) or 100g",
+  "calories": number (kcal),
+  "protein_g": number,
+  "carbs_g": number,
+  "fat_g": number,
+  "sugar_g": number,
+  "caffeine_mg": number (0 if none),
+  "confidence": "low|medium|high",
+  "notes": "1-line tip in English"
+}
+Be realistic. If multiple items, sum them. NO markdown, NO extra text - just the JSON object."""
+
+
+def parse_nutrition_json(text: str) -> dict:
+    """Extract JSON from LLM response."""
+    text = text.strip()
+    # Strip markdown fences
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    # Find first {...} block
+    m = re.search(r"\{.*\}", text, re.DOTALL)
+    if m:
+        text = m.group(0)
+    return json_lib.loads(text)
+
+
+async def lookup_barcode(barcode: str) -> Optional[dict]:
+    """Lookup product on Open Food Facts (free, public)."""
+    url = f"https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get(url)
+            data = r.json()
+            if data.get("status") != 1:
+                return None
+            p = data.get("product", {})
+            n = p.get("nutriments", {})
+            return {
+                "food_name": p.get("product_name") or p.get("generic_name") or f"Product {barcode}",
+                "food_name_ar": p.get("product_name_ar") or p.get("product_name") or "منتج",
+                "category": "snack",
+                "estimated_serving": p.get("serving_size") or "100g",
+                "calories": float(n.get("energy-kcal_100g") or n.get("energy-kcal") or 0),
+                "protein_g": float(n.get("proteins_100g") or 0),
+                "carbs_g": float(n.get("carbohydrates_100g") or 0),
+                "fat_g": float(n.get("fat_100g") or 0),
+                "sugar_g": float(n.get("sugars_100g") or 0),
+                "caffeine_mg": float(n.get("caffeine_100g") or 0) * 1000 if n.get("caffeine_100g") else 0,
+                "confidence": "high",
+                "notes": "Data from Open Food Facts",
+                "source": "barcode",
+            }
+    except Exception as e:
+        logger.warning("Barcode lookup failed: %s", e)
+        return None
+
+
+@api_router.post("/nutrition/log")
+async def log_nutrition(req: NutritionLogReq, user=Depends(current_user)):
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(503, "AI nutrition not configured")
+    nutrition: Optional[dict] = None
+
+    # Try barcode lookup first
+    if req.input_type == "barcode" and req.barcode:
+        nutrition = await lookup_barcode(req.barcode)
+        if not nutrition:
+            # Fall back to AI estimate from barcode number (rare)
+            req.input_type = "text"
+            req.text = f"product with barcode {req.barcode}"
+
+    if not nutrition:
+        # AI analysis (text or image)
+        try:
+            chat = LlmChat(
+                api_key=EMERGENT_LLM_KEY,
+                session_id=f"nutri-{user['id']}-{uuid.uuid4()}",
+                system_message=NUTRITION_SYSTEM_PROMPT,
+            ).with_model("gemini", "gemini-2.5-flash")
+
+            if req.input_type == "image" and req.image_base64:
+                # Strip data: prefix if present
+                img = req.image_base64.split(",", 1)[-1] if "," in req.image_base64 else req.image_base64
+                serving = f" Serving: {req.serving_size}." if req.serving_size else ""
+                msg = UserMessage(
+                    text=f"Identify the food/drink in this image and estimate its nutrition.{serving}",
+                    file_contents=[ImageContent(image_base64=img)],
+                )
+            else:
+                if not req.text:
+                    raise HTTPException(400, "text or image required")
+                serving = f" Serving size: {req.serving_size}." if req.serving_size else ""
+                msg = UserMessage(text=f"Analyze: {req.text}.{serving}")
+
+            resp = await chat.send_message(msg)
+            nutrition = parse_nutrition_json(resp if isinstance(resp, str) else str(resp))
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error("Nutrition AI failed: %s", e)
+            raise HTTPException(502, f"AI analysis failed: {str(e)[:120]}")
+
+    # Persist
+    today = today_str()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "date": today,
+        "meal_type": req.meal_type or "snack",
+        "input_type": req.input_type,
+        "logged_at": datetime.now(timezone.utc).isoformat(),
+        **{k: nutrition.get(k) for k in ("food_name", "food_name_ar", "category", "estimated_serving",
+                                           "calories", "protein_g", "carbs_g", "fat_g", "sugar_g",
+                                           "caffeine_mg", "confidence", "notes")},
+    }
+    # Coerce numbers
+    for k in ("calories", "protein_g", "carbs_g", "fat_g", "sugar_g", "caffeine_mg"):
+        try: doc[k] = float(doc.get(k) or 0)
+        except: doc[k] = 0.0
+    await db.nutrition_logs.insert_one(dict(doc))
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/nutrition/today")
+async def nutrition_today(user=Depends(current_user)):
+    today = today_str()
+    logs = await db.nutrition_logs.find({"user_id": user["id"], "date": today}, {"_id": 0}).sort("logged_at", 1).to_list(200)
+
+    totals = {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0, "sugar_g": 0.0, "caffeine_mg": 0.0}
+    for l in logs:
+        for k in totals:
+            totals[k] += float(l.get(k) or 0)
+    # round
+    totals = {k: round(v, 1) for k, v in totals.items()}
+
+    # Goals based on user profile (basic Mifflin-St Jeor like estimate)
+    weight = user.get("weight") or 70
+    height = user.get("height") or 170
+    age = user.get("age") or 28
+    gender = user.get("gender") or "male"
+    level = user.get("fitness_level") or "beginner"
+    bmr = 10 * weight + 6.25 * height - 5 * age + (5 if gender == "male" else -161)
+    activity = {"beginner": 1.4, "intermediate": 1.6, "advanced": 1.8}.get(level, 1.4)
+    calorie_goal = round(bmr * activity)
+    goals = {
+        "calories": calorie_goal,
+        "protein_g": round(weight * 1.6),     # 1.6 g/kg
+        "carbs_g": round((calorie_goal * 0.45) / 4),
+        "fat_g": round((calorie_goal * 0.30) / 9),
+        "sugar_g": 50,
+        "caffeine_mg": 400,
+    }
+    # Suggestions
+    suggestions = []
+    if totals["calories"] < calorie_goal * 0.5 and len(logs) > 2:
+        suggestions.append({"en": "You're under your calorie goal. Add a balanced snack.",
+                            "ar": "أنت أقل من هدف السعرات. أضف وجبة خفيفة متوازنة."})
+    if totals["protein_g"] < goals["protein_g"] * 0.5:
+        suggestions.append({"en": "Boost protein with eggs, chicken, or yogurt.",
+                            "ar": "زِد البروتين بالبيض أو الدجاج أو الزبادي."})
+    if totals["sugar_g"] > goals["sugar_g"]:
+        suggestions.append({"en": "High sugar today. Swap sweets for fruit.",
+                            "ar": "السكر مرتفع اليوم. استبدل الحلويات بفاكهة."})
+    if totals["caffeine_mg"] > goals["caffeine_mg"]:
+        suggestions.append({"en": "High caffeine. Switch to water or herbal tea.",
+                            "ar": "كافيين مرتفع. اشرب ماء أو شاي أعشاب."})
+    if totals["fat_g"] > goals["fat_g"] * 1.2:
+        suggestions.append({"en": "Fat is high. Choose lean proteins next meal.",
+                            "ar": "الدهون مرتفعة. اختر بروتيناً قليل الدهن."})
+    if not suggestions and totals["calories"] > 0:
+        suggestions.append({"en": "Great balance today! Keep it up.",
+                            "ar": "توازن رائع اليوم! استمر."})
+
+    return {"date": today, "totals": totals, "goals": goals, "logs": logs, "suggestions": suggestions}
+
+
+@api_router.get("/nutrition/history")
+async def nutrition_history(period: str = "weekly", user=Depends(current_user)):
+    days = {"daily": 1, "weekly": 7, "monthly": 30}.get(period, 7)
+    start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    logs = await db.nutrition_logs.find({"user_id": user["id"], "date": {"$gte": start}}, {"_id": 0}).to_list(2000)
+    # Group by date
+    by_date: dict = {}
+    for l in logs:
+        d = l["date"]
+        if d not in by_date:
+            by_date[d] = {"date": d, "calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "sugar_g": 0, "caffeine_mg": 0, "count": 0}
+        for k in ("calories", "protein_g", "carbs_g", "fat_g", "sugar_g", "caffeine_mg"):
+            by_date[d][k] += float(l.get(k) or 0)
+        by_date[d]["count"] += 1
+    # Fill missing dates
+    out = []
+    for i in range(days - 1, -1, -1):
+        d = (datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d")
+        out.append(by_date.get(d, {"date": d, "calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "sugar_g": 0, "caffeine_mg": 0, "count": 0}))
+    # Round
+    for r in out:
+        for k in ("calories", "protein_g", "carbs_g", "fat_g", "sugar_g", "caffeine_mg"):
+            r[k] = round(r[k], 1)
+    return {"period": period, "days": out}
+
+
+@api_router.delete("/nutrition/{log_id}")
+async def delete_nutrition(log_id: str, user=Depends(current_user)):
+    res = await db.nutrition_logs.delete_one({"id": log_id, "user_id": user["id"]})
+    return {"deleted": res.deleted_count}
 
 
 @api_router.get("/")
